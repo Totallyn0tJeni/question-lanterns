@@ -26,8 +26,17 @@ const state = {
     Q("Are we keeping the Friday demo hour?", "Omar S.", "Marketing", 6, 7),
     Q("How should we answer customers who ask about the price change?", "Lena V.", "Account manager", 3, 2)
   ],
-  tab:"open", sort:"top", selected:null, pIndex:0, hidden:0
+  tab:"open", selected:null, pIndex:0
 };
+
+/* Keep the board between page loads. Storage can be blocked, so every access is guarded. */
+const STORE_KEY = "question-lanterns-v1";
+const snapshot = q => ({id:q.id, text:q.text, who:q.who, role:q.role, votes:q.votes, at:q.at, voted:q.voted, answered:q.answered, answeredAt:q.answeredAt});
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state.qs.map(snapshot))); } catch (e) {} };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY));
+  if (Array.isArray(saved) && saved.length){ state.qs = saved; seq = Math.max(...saved.map(q => q.id)); }
+} catch (e) {}
 
 const $ = id => document.getElementById(id);
 const sky = $("sky"), balloonsEl = $("balloons"), listEl = $("list");
@@ -170,7 +179,6 @@ function layoutSky(opts={}){
   const top = ranked().slice(0, capacity());
   const lane = q => (q.id * 0.6180339887) % 1;
   const shown = top.slice().sort((a,b) => lane(a) - lane(b));
-  state.hidden = open().length - shown.length;
   const n = shown.length || 1;
   const leftPad = 56, rightPad = 18;
   const slot = (W - leftPad - rightPad) / n;
@@ -261,7 +269,7 @@ function renderList(){
   $("tabDone").textContent = `Answered ${state.qs.length - open().length}`;
   $("tabOpen").setAttribute("aria-selected", isOpen); $("tabDone").setAttribute("aria-selected", !isOpen);
   const items = isOpen
-    ? (state.sort === "top" ? ranked() : open().slice().sort((a,b)=>b.at-a.at))
+    ? ranked()
     : state.qs.filter(q=>q.answered).sort((a,b)=>b.answeredAt-a.answeredAt);
   if (!items.length){
     listEl.innerHTML = `<li class="empty">${isOpen ? "No open questions. Use Ask a question to add one." : "Nothing answered yet. Open presenter view to work through the top questions."}</li>`;
@@ -269,15 +277,14 @@ function renderList(){
   }
   const rankMap = new Map(ranked().map((q,i)=>[q.id,i+1]));
   listEl.innerHTML = items.map(q => `
-    <li class="q${state.selected===q.id && isOpen ? " sel":""}" data-id="${q.id}" style="--c:${isOpen ? pal(q).color : "var(--raise)"};--ci:${isOpen ? pal(q).ink : "var(--soft)"}">
+    <li class="q${state.selected===q.id && isOpen ? " sel":""}" data-id="${q.id}" tabindex="0" style="--c:${isOpen ? pal(q).color : "var(--raise)"};--ci:${isOpen ? pal(q).ink : "var(--soft)"}">
       <span class="rank">${isOpen ? rankMap.get(q.id) : "✓"}</span>
       <div><div class="text">${esc(q.text)}</div>
         <div class="meta">${esc(q.who)}${q.role ? `, <span class="role">${esc(q.role)}</span>` : ""} · <span style="white-space:nowrap">${isOpen ? ago(q.at) : "answered "+ago(q.answeredAt)+", "+q.votes+" votes"}</span></div></div>
       ${isOpen ? voteBtn(q) : `<button class="reopen" type="button" data-reopen="${q.id}">Reopen</button>`}
     </li>`).join("");
 }
-function renderStats(){}
-function render(opts){ renderStats(); renderList(); layoutSky(opts); renderCaption(); }
+function render(opts){ renderList(); layoutSky(opts); renderCaption(); save(); }
 
 function select(id, fromSky){
   state.selected = state.selected === id && fromSky ? null : id;
@@ -303,6 +310,12 @@ document.addEventListener("click", e => {
 });
 $("tabOpen").onclick = () => { state.tab = "open"; renderList(); };
 $("tabDone").onclick = () => { state.tab = "done"; renderList(); };
+
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches(".q[data-id]") && state.tab === "open"){
+    e.preventDefault(); select(+e.target.dataset.id, false);
+  }
+});
 
 /* Ask */
 const qText = $("qText");
